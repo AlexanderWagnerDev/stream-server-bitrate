@@ -88,7 +88,7 @@ function createHarness(href = 'http://localhost/overlay.html', embedded = null) 
   // The page's polling timer is a stub. Interrogate adapters directly.
   const source = embedded ? script.replace(
     'const EMBEDDED_SETTINGS = null; // GENERATED_OVERLAY_SETTINGS',
-    'const EMBEDDED_SETTINGS = ' + JSON.stringify(embedded) + '; // GENERATED_OVERLAY_SETTINGS',
+    () => 'const EMBEDDED_SETTINGS = ' + JSON.stringify(embedded) + '; // GENERATED_OVERLAY_SETTINGS',
   ) : script;
   vm.runInContext(source + '\n' +
     'globalThis.__test = { fetchOpenIRL, fetchOpenRTMP, fetchSRT, fetchNGINX, fetchRIST, parseRISTStats, getBitrate, normalized, render, recordSample, history };', context);
@@ -533,4 +533,64 @@ test('source add, remove and reorder refresh the generator preview', () => {
   assert.match(generator, /state\.servers\.splice\([\s\S]*?renderServers\(\);\s*syncPreview\(\);/);
   assert.match(generator, /\[state\.servers\[i\], state\.servers\[j\]\][\s\S]*?renderServers\(\);\s*syncPreview\(\);/);
   assert.match(generator, /\$\("addServer"\)[\s\S]*?renderServers\(\);\s*syncPreview\(\);/);
+});
+
+test('generator export keeps dollar patterns in user text literal', async () => {
+  const generator = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const generatorJs = generator.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const listeners = {};
+  const elements = {};
+  const blobs = [];
+  class GeneratorElement {
+    constructor() {
+      this.style = {};
+      this.dataset = {};
+      this.children = [];
+    }
+
+    addEventListener(type, handler) {
+      (listeners[this.id] ||= {})[type] = handler;
+    }
+
+    appendChild(child) { this.children.push(child); }
+    replaceChildren() { this.children = []; }
+    click() {}
+    remove() {}
+  }
+
+  const document = {
+    body: new GeneratorElement(),
+    getElementById(id) {
+      elements[id] ||= Object.assign(new GeneratorElement(), { id });
+      return elements[id];
+    },
+    createElement: () => new GeneratorElement(),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+
+  const context = vm.createContext({
+    document,
+    window: { location: { origin: 'http://localhost' } },
+    structuredClone,
+    Blob,
+    URL: {
+      createObjectURL(blob) { blobs.push(blob); return 'blob:test'; },
+      revokeObjectURL() {},
+    },
+    setTimeout: () => 1,
+    async fetch() {
+      return { ok: true, text: async () => html };
+    },
+  });
+  vm.runInContext(generatorJs + '\nglobalThis.__test = { setField };', context);
+  context.__test.setField('display.title', "Channel $'s stream $$");
+
+  await listeners.download.click();
+  const exported = await blobs[0].text();
+  assert.ok(exported.includes('"title":"Channel $\'s stream $$"'),
+    'user text must not expand $$ or $& patterns');
+  const embeddedScript = exported.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.doesNotThrow(() => new vm.Script(embeddedScript),
+    'exported overlay script must parse');
 });

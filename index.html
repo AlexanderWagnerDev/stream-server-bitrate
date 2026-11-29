@@ -541,8 +541,9 @@ $("download").addEventListener("click", async () => {
     }
     const json = JSON.stringify(state).replaceAll("<", String.raw`\u003c`)
       .replaceAll("\u2028", String.raw`\u2028`).replaceAll("\u2029", String.raw`\u2029`);
+    // A callback keeps "$$", "$&" or "$'" in user text literal instead of expanding them.
     const exported = html.replaceAll(marker,
-      "const EMBEDDED_SETTINGS = " + json + "; // GENERATED_OVERLAY_SETTINGS");
+      () => "const EMBEDDED_SETTINGS = " + json + "; // GENERATED_OVERLAY_SETTINGS");
     download(new Blob([exported], {type:"text/html;charset=utf-8"}), "bitrate.html");
     report("Overlay downloaded. Set the matching width/height in OBS. Keep stats keys private.");
   } catch (error) {
