@@ -21,12 +21,6 @@
       "description": "Major updates open only after a Dependency Dashboard approval",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
-    },
-    {
-      "description": "Group non-major github-actions updates",
-      "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
-      "groupName": "github-actions non-major"
     }
   ]
 }
