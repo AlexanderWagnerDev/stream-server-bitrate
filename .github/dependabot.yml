@@ -3,13 +3,6 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    target-branch: main
     schedule:
       interval: daily
-    cooldown:
-      default-days: 0
     open-pull-requests-limit: 0
-    groups:
-      github-actions-all:
-        patterns:
-          - "*"
