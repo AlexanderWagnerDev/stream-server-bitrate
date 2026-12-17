@@ -94,6 +94,7 @@ Use the native [sls-srtla](https://github.com/AlexanderWagnerDev/sls-srtla) `sta
 - Alternatively, set `page` to the full URL, for example `http://127.0.0.1:8080/stats?key=sts_your_stats_key`, and omit `key` (or leave it empty). A proxy URL that returns the same schema also works.
 - `show_throughput` enables aggregate network throughput. `peer_display` controls active SRTLA links: `off`, `count` or `details`; `max_peers` limits detail rows. Enable the corresponding display widgets in the generator. Stale links are excluded. Plain SRT has no link rows.
 - A disconnected publisher, an invalid key (HTTP 404), or an invalid/unavailable stats response triggers the normal fallback to the next server, or **NO SIGNAL** if none is online.
+- Use matching versions of the builder and overlay template. Older versions without `SlsSrtla` support cannot reliably import its settings; keep the original JSON and regenerate the overlay with a compatible builder after a rollback.
 
 ### Options per Server Entry
 
@@ -238,6 +239,7 @@ Verwende den nativen `stats.v1`-Endpoint von [sls-srtla](https://github.com/Alex
 - Alternativ die vollständige URL mit `?key=...` in `page` eintragen und `key` weglassen oder leer lassen. Ein Proxy mit demselben Antwortschema funktioniert ebenfalls.
 - `show_throughput` aktiviert den Netzwerkdurchsatz. `peer_display` steuert aktive SRTLA-Links (`off`, `count`, `details`), `max_peers` begrenzt die Detailzeilen. Die entsprechenden Widgets müssen im Generator aktiviert sein. Veraltete Links werden ausgeschlossen; reines SRT hat keine Link-Zeilen.
 - Ein getrennter Publisher, ein ungültiger Key (HTTP 404) oder eine ungültige/nicht erreichbare Stats-Antwort führt zum normalen Server-Fallback bzw. **NO SIGNAL**, wenn kein Server online ist.
+- Verwende zueinander passende Versionen des Generators und der Overlay-Vorlage. Ältere Versionen ohne `SlsSrtla`-Unterstützung können dessen Einstellungen nicht zuverlässig importieren. Bewahre die ursprüngliche JSON-Datei auf und generiere das Overlay nach einem Rollback mit einem kompatiblen Generator neu.
 
 ## 🎨 Optionale Designs, Graphen & frei änderbare Texte
 

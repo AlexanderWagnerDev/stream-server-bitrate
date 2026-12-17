@@ -616,6 +616,7 @@ test('generator export keeps dollar patterns in user text literal', async () => 
   const listeners = {};
   const elements = {};
   const blobs = [];
+  let template = html;
   class GeneratorElement {
     constructor() {
       this.style = {};
@@ -655,7 +656,7 @@ test('generator export keeps dollar patterns in user text literal', async () => 
     },
     setTimeout: () => 1,
     async fetch() {
-      return { ok: true, text: async () => html };
+      return { ok: true, text: async () => template };
     },
   });
   vm.runInContext(generatorJs + '\nglobalThis.__test = { setField, renderServer, getState: () => state };', context);
@@ -701,4 +702,32 @@ test('generator export keeps dollar patterns in user text literal', async () => 
   const generated = await blobs.at(-1).text();
   assert.ok(generated.includes('"type":"SlsSrtla"'));
   assert.ok(generated.includes('"page":"http://host/stats?key=play_demo"'));
+
+  // A stale template has the settings marker but no SlsSrtla adapter.
+  template = html.replace('      SlsSrtla: fetchSlsSrtla,', '');
+  const downloadsBefore = blobs.length;
+  await listeners.download.click();
+  assert.equal(blobs.length, downloadsBefore);
+  assert.match(elements.feedback.textContent, /Export failed: Overlay template does not support server type: SlsSrtla/);
+
+  // Reject unsupported imports without replacing the current settings.
+  const beforeImport = JSON.stringify(context.__test.getState());
+  const invalid = JSON.stringify({ servers: [settings.servers[0], {
+    type: 'FutureServer', page: 'http://host/stats',
+  }] });
+  await listeners.importFile.change({ target: {
+    files: [{ size: invalid.length, text: async () => invalid }], value: '',
+  } });
+  assert.match(elements.feedback.textContent, /Import failed: Unsupported server type in settings: FutureServer/);
+  assert.equal(JSON.stringify(context.__test.getState()), beforeImport);
+
+  // A supported legacy source can still be imported and exported with that template.
+  const legacy = JSON.stringify({ servers: [{ type: 'OpenRTMP', page: 'http://host/stats', key: 'sts_demo' }] });
+  await listeners.importFile.change({ target: {
+    files: [{ size: legacy.length, text: async () => legacy }], value: '',
+  } });
+  assert.equal(context.__test.getState().servers[0].type, 'OpenRTMP');
+  await listeners.download.click();
+  assert.equal(blobs.length, downloadsBefore + 1);
+  assert.ok((await blobs.at(-1).text()).includes('"type":"OpenRTMP"'));
 });

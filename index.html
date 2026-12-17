@@ -534,6 +534,14 @@ function downloadJson() {
   report("Settings exported. Keep the JSON private if it contains stats keys.");
 }
 $("exportJson").addEventListener("click", downloadJson);
+// Inspect the runtime adapter registry without executing the downloaded template.
+function templateServerTypes(html) {
+  const lines = html.split("\n").map(line => line.trim());
+  const start = lines.indexOf("const fetchers = {");
+  const end = lines.indexOf("};", start + 1);
+  if (start === -1 || end === -1) return new Set();
+  return new Set(lines.slice(start + 1, end).map(line => line.split(":")[0]));
+}
 $("download").addEventListener("click", async () => {
   try {
     const response = await fetch("./bitrate.html", {cache:"no-store"});
@@ -545,6 +553,9 @@ $("download").addEventListener("click", async () => {
       report("Add at least one stats server with a URL before exporting.");
       return;
     }
+    const supportedTypes = templateServerTypes(html);
+    const unsupported = state.servers.find(server => !supportedTypes.has(server.type));
+    if (unsupported) throw new Error("Overlay template does not support server type: " + unsupported.type);
     const json = JSON.stringify(state).replaceAll("<", String.raw`\u003c`)
       .replaceAll("\u2028", String.raw`\u2028`).replaceAll("\u2029", String.raw`\u2029`);
     // A callback keeps "$$", "$&" or "$'" in user text literal instead of expanding them.
@@ -586,13 +597,15 @@ $("importFile").addEventListener("change", async event => {
       for (const k of Object.keys(allowedWidgets)) if (!safe.display.order.includes(k)) safe.display.order.push(k);
     }
     safe.servers = cfg.servers.slice(0,20).map(src => {
+      if (src?.type !== undefined && !serverFields.some(([name]) => name === src.type)) {
+        throw new Error("Unsupported server type in settings: " + String(src.type).slice(0, 100));
+      }
       const dest = structuredClone(defaults.servers[0]);
       // Preserve the previous defaults for existing server types and older settings.
       if (src?.type !== "SlsSrtla") {
         Object.assign(dest, { type: "OpenRTMP", page: "https://example.invalid/stats", label: "OpenRTMP" });
       }
       copyFields(dest, src);
-      if (!serverFields.some(([name]) => name === dest.type)) dest.type = "OpenRTMP";
       return dest;
     });
     state = safe;
