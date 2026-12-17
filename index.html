@@ -370,12 +370,13 @@ const renderServer = (server, index) => {
     '<button class="small" data-move="1" data-index="' + index + '" type="button">↓</button> ' +
     '<button class="small danger" data-remove data-index="' + index +
     '" type="button">Remove</button></div></div>';
+  let statsPlaceholder = "https://server.example/stats";
+  if (server.type === "RIST") statsPlaceholder = "ws://127.0.0.1:8683";
+  else if (server.type === "SlsSrtla") statsPlaceholder = "http://127.0.0.1:8080/stats";
   const fields = '<div class="fields"><label class="full">Server type' +
     '<select data-server="' + index + '" data-key="type">' +
     serverSelectOptions(server) + '</select></label>' +
-    sourceTextField(index, "page", "Stats URL", server.page,
-      server.type === "RIST" ? "ws://127.0.0.1:8683" :
-        server.type === "SlsSrtla" ? "http://127.0.0.1:8080/stats" : "https://server.example/stats") +
+    sourceTextField(index, "page", "Stats URL", server.page, statsPlaceholder) +
     (server.type === "SlsSrtla" ?
       '<p class="hint full">A full stats URL with ?key= also works; leave the key field empty.</p>' : '') +
     sourceKeyField(server, index) +
