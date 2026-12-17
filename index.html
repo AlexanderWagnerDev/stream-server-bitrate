@@ -242,8 +242,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 const defaults = {
   interval: 2000, request_timeout: 4000,
   servers: [{
-    type: "OpenRTMP", page: "https://example.invalid/stats", key: "", publisher: "",
-    show_rtt: true, show_label: false, label: "OpenRTMP",
+    type: "SlsSrtla", page: "http://127.0.0.1:8080/stats", key: "", publisher: "",
+    show_rtt: true, show_label: false, label: "SRTLA",
     show_throughput: false, peer_display: "off", max_peers: 4,
   }],
   design: {
@@ -313,6 +313,7 @@ const setField = (path, value) => {
   obj[key] = asSameType(old, value, !!value);
 };
 const serverFields = [
+  ["SlsSrtla", "sls-srtla (SRT / SRTLA)"],
   ["OpenRTMP", "OpenRTMP /stats?key="],
   ["OpenIRL", "OpenIRL SLS (SRT / SRTLA)"],
   ["SRT", "Traditional SRT-Live-Server"],
@@ -341,16 +342,17 @@ const sourceKeyField = (server, index) => {
   let label = "Application tag";
   if (server.type === "OpenIRL") label = "Player ID";
   if (server.type === "OpenRTMP") label = "Stats key (not API token)";
-  const placeholder = server.type === "OpenRTMP" ? "sts_..." : "";
+  if (server.type === "SlsSrtla") label = "Stats key or player key (optional)";
+  const placeholder = server.type === "OpenRTMP" || server.type === "SlsSrtla" ? "sts_..." : "";
   return sourceTextField(index, "key", label, server.key, placeholder);
 };
 
 const openIrlFields = (server, index) => {
-  if (server.type !== "OpenIRL" && server.type !== "RIST") return '';
+  if (server.type !== "OpenIRL" && server.type !== "SlsSrtla" && server.type !== "RIST") return '';
   const options = ["off", "count", "details"].map(value =>
     '<option value="' + value + '"' + (server.peer_display === value ? ' selected' : '') +
     '>' + value + '</option>').join('');
-  const throughputField = server.type === "OpenIRL" ?
+  const throughputField = server.type === "OpenIRL" || server.type === "SlsSrtla" ?
     sourceCheckbox(index, "show_throughput", "Show throughput", server.show_throughput) : '';
   const peersLabel = server.type === "RIST" ? "RIST peer info" : "SRTLA peer info";
   return throughputField +
@@ -368,11 +370,15 @@ const renderServer = (server, index) => {
     '<button class="small" data-move="1" data-index="' + index + '" type="button">↓</button> ' +
     '<button class="small danger" data-remove data-index="' + index +
     '" type="button">Remove</button></div></div>';
+  let statsPlaceholder = "https://server.example/stats";
+  if (server.type === "RIST") statsPlaceholder = "ws://127.0.0.1:8683";
+  else if (server.type === "SlsSrtla") statsPlaceholder = "http://127.0.0.1:8080/stats";
   const fields = '<div class="fields"><label class="full">Server type' +
     '<select data-server="' + index + '" data-key="type">' +
     serverSelectOptions(server) + '</select></label>' +
-    sourceTextField(index, "page", "Stats URL", server.page,
-      server.type === "RIST" ? "ws://127.0.0.1:8683" : "https://server.example/stats") +
+    sourceTextField(index, "page", "Stats URL", server.page, statsPlaceholder) +
+    (server.type === "SlsSrtla" ?
+      '<p class="hint full">A full stats URL with ?key= also works; leave the key field empty.</p>' : '') +
     sourceKeyField(server, index) +
     sourceTextField(index, "label", "Label", server.label) +
     sourceCheckbox(index, "show_rtt", "Show RTT", server.show_rtt) +
@@ -468,7 +474,7 @@ document.addEventListener("change", event => {
     const old = state.servers[i][key];
     state.servers[i][key] = asSameType(old, target.value, target.checked);
     if (key === "type") {
-      state.servers[i].label = target.value;
+      state.servers[i].label = target.value === "SlsSrtla" ? "SRTLA" : target.value;
       renderServers();
     }
     syncPreview();
@@ -507,8 +513,8 @@ document.addEventListener("click", event => {
 $("addServer").addEventListener("click", () => {
   if (state.servers.length >= 20) return;
   state.servers.push({
-    type:"OpenIRL",page:"",key:"",publisher:"",show_rtt:true,show_label:true,
-    label:"OpenIRL",show_throughput:false,peer_display:"off",max_peers:4,
+    type:"SlsSrtla",page:"",key:"",publisher:"",show_rtt:true,show_label:true,
+    label:"SRTLA",show_throughput:false,peer_display:"off",max_peers:4,
   });
   renderServers();
   syncPreview();
@@ -528,6 +534,14 @@ function downloadJson() {
   report("Settings exported. Keep the JSON private if it contains stats keys.");
 }
 $("exportJson").addEventListener("click", downloadJson);
+// Inspect the runtime adapter registry without executing the downloaded template.
+function templateServerTypes(html) {
+  const lines = html.split("\n").map(line => line.trim());
+  const start = lines.indexOf("const fetchers = {");
+  const end = lines.indexOf("};", start + 1);
+  if (start === -1 || end === -1) return new Set();
+  return new Set(lines.slice(start + 1, end).map(line => line.split(":")[0]));
+}
 $("download").addEventListener("click", async () => {
   try {
     const response = await fetch("./bitrate.html", {cache:"no-store"});
@@ -539,6 +553,9 @@ $("download").addEventListener("click", async () => {
       report("Add at least one stats server with a URL before exporting.");
       return;
     }
+    const supportedTypes = templateServerTypes(html);
+    const unsupported = state.servers.find(server => !supportedTypes.has(server.type));
+    if (unsupported) throw new Error("Overlay template does not support server type: " + unsupported.type);
     const json = JSON.stringify(state).replaceAll("<", String.raw`\u003c`)
       .replaceAll("\u2028", String.raw`\u2028`).replaceAll("\u2029", String.raw`\u2029`);
     // A callback keeps "$$", "$&" or "$'" in user text literal instead of expanding them.
@@ -580,9 +597,15 @@ $("importFile").addEventListener("change", async event => {
       for (const k of Object.keys(allowedWidgets)) if (!safe.display.order.includes(k)) safe.display.order.push(k);
     }
     safe.servers = cfg.servers.slice(0,20).map(src => {
+      if (src?.type !== undefined && !serverFields.some(([name]) => name === src.type)) {
+        throw new Error("Unsupported server type in settings: " + String(src.type).slice(0, 100));
+      }
       const dest = structuredClone(defaults.servers[0]);
+      // Preserve the previous defaults for existing server types and older settings.
+      if (src?.type !== "SlsSrtla") {
+        Object.assign(dest, { type: "OpenRTMP", page: "https://example.invalid/stats", label: "OpenRTMP" });
+      }
       copyFields(dest, src);
-      if (!serverFields.some(([name]) => name === dest.type)) dest.type = "OpenRTMP";
       return dest;
     });
     state = safe;

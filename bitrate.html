@@ -284,6 +284,13 @@
       //   show_rtt: true, show_label: true, show_throughput: false,
       //   peer_display: "details", max_peers: 4 },
 
+      // sls-srtla native stats (stats.v1): page is /stats, key is a stats key (sts_...)
+      // or a player key. A full URL with ?key=... (or a proxy path) works without key.
+      // Peer modes (SRTLA links only): "off", "count", or "details".
+      // { type: "SlsSrtla", page: "http://127.0.0.1:8080/stats", key: "sts_your_stats_key",
+      //   show_rtt: true, show_label: true, show_throughput: false,
+      //   peer_display: "details", max_peers: 4 },
+
       // OpenRTMP librtmp2-server: PUBLIC stats_key, NOT an API bearer token.
       // Also accepts a full page URL with ?key=... and no separate key field.
       // { type: "OpenRTMP", page: "http://127.0.0.1:8080/stats", key: "sts_your_stats_key", show_rtt: true, show_label: true },
@@ -511,6 +518,30 @@
       }
     };
 
+    const fetchSlsSrtla = async (server) => {
+      try {
+        const data = await tryFetch(openRTMPUrl(server));
+        if (!data || data.schema !== "stats.v1" || data.publisher_connected !== true) return null;
+        const stats = normalized(data.bitrate_kbps, data.rtt_ms);
+        if (!stats) return null;
+
+        // Only SRTLA reports links. Exclude stale links from the active peer count.
+        const peers = Array.isArray(data.links) ? data.links : null;
+        return {
+          ...stats,
+          throughput: numeric(data.throughput_kbps),
+          uptime: numeric(data.uptime_s),
+          peers: peers && peers.filter(link => link && link.stale !== true).map(link => ({
+            bitrate: numeric(link.unique_kbps ?? link.throughput_kbps),
+            throughput: numeric(link.throughput_kbps),
+            jitter: numeric(link.jitter_ms),
+          })),
+        };
+      } catch {
+        return null;
+      }
+    };
+
     const fetchNMS = async ({ page }) => {
       const data = await tryFetch(page);
       if (!data) return null;
@@ -653,6 +684,7 @@
 
     const fetchers = {
       SRT: fetchSRT,
+      SlsSrtla: fetchSlsSrtla,
       OpenIRL: fetchOpenIRL,
       OpenRTMP: fetchOpenRTMP,
       RIST: fetchRIST,
