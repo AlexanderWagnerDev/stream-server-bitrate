@@ -1,0 +1,60 @@
+{
+  "online": {
+    "schema": "stats.v1",
+    "publisher_connected": true,
+    "bitrate_kbps": 4300,
+    "throughput_kbps": 4700,
+    "rtt_ms": 36.2,
+    "latency_ms": 120,
+    "uptime_s": 125,
+    "pkt_loss_rate": 0.01,
+    "state": "online",
+    "links": [
+      {
+        "link_id": "link-1",
+        "stale": false,
+        "throughput_kbps": 4500,
+        "unique_kbps": 4300,
+        "share_pct": 100,
+        "jitter_ms": 2.3
+      },
+      {
+        "link_id": "link-2",
+        "stale": true,
+        "throughput_kbps": 200,
+        "unique_kbps": 0,
+        "share_pct": 0,
+        "jitter_ms": 8.1
+      }
+    ]
+  },
+  "offline": {
+    "schema": "stats.v1",
+    "publisher_connected": false,
+    "bitrate_kbps": 4300,
+    "throughput_kbps": 4700,
+    "rtt_ms": 36.2,
+    "latency_ms": 120,
+    "uptime_s": 125,
+    "pkt_loss_rate": 0.01,
+    "state": "offline",
+    "links": [
+      {
+        "link_id": "link-1",
+        "stale": false,
+        "throughput_kbps": 4500,
+        "unique_kbps": 4300,
+        "share_pct": 100,
+        "jitter_ms": 2.3
+      },
+      {
+        "link_id": "link-2",
+        "stale": true,
+        "throughput_kbps": 200,
+        "unique_kbps": 0,
+        "share_pct": 0,
+        "jitter_ms": 8.1
+      }
+    ]
+  }
+}

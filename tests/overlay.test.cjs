@@ -91,7 +91,7 @@ function createHarness(href = 'http://localhost/overlay.html', embedded = null) 
     () => 'const EMBEDDED_SETTINGS = ' + JSON.stringify(embedded) + '; // GENERATED_OVERLAY_SETTINGS',
   ) : script;
   vm.runInContext(source + '\n' +
-    'globalThis.__test = { fetchOpenIRL, fetchOpenRTMP, fetchSRT, fetchNGINX, fetchRIST, parseRISTStats, getBitrate, normalized, render, recordSample, history };', context);
+    'globalThis.__test = { fetchOpenIRL, fetchOpenRTMP, fetchSlsSrtla, fetchSRT, fetchNGINX, fetchRIST, parseRISTStats, getBitrate, normalized, render, recordSample, history };', context);
 
   return {
     api: context.__test,
@@ -113,6 +113,9 @@ function createHarness(href = 'http://localhost/overlay.html', embedded = null) 
       context.DOMParser = class {
         parseFromString() { return doc; }
       };
+    },
+    respondNotFound() {
+      result = { ok: false, status: 404, async json() { return { status: 'error' }; } };
     },
     respondOffline() {
       result = { ok: true, async json() { throw new SyntaxError('Stream offline'); } };
@@ -175,6 +178,78 @@ test('OpenIRL missing publisher and zero bitrate count as offline', async () => 
 
   h.respondJson({ status: 'ok', publisher: { bitrate: 0, rtt: 40 } });
   assert.equal(await h.api.fetchOpenIRL({ page: 'http://host/stats', key: 'live' }), null);
+});
+
+const slsSrtlaMock = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures', 'sls-srtla.json'), 'utf8'));
+
+test('sls-srtla stats.v1 maps metrics and renders only active SRTLA links', async () => {
+  const server = {
+    type: 'SlsSrtla', page: 'http://host:8080/stats', key: 'sts_demo',
+    show_rtt: true, show_throughput: true, peer_display: 'details', max_peers: 4,
+  };
+  const h = createHarness('http://localhost/overlay.html', {
+    servers: [server],
+    display: { bitrate: true, rtt: true, throughput: true, peers: true },
+  });
+  h.respondJson(slsSrtlaMock.online);
+  const result = await h.api.getBitrate();
+  assert.equal(result.server.type, 'SlsSrtla');
+  assert.equal(h.urls.at(-1), 'http://host:8080/stats?key=sts_demo');
+  const data = result.data;
+  assert.equal(data.bitrate, 4300);
+  assert.equal(data.rtt, 36.2);
+  assert.equal(data.throughput, 4700);
+  assert.equal(data.uptime, 125);
+  assert.equal(data.peers.length, 1);
+  assert.equal(data.peers[0].bitrate, 4300);
+  assert.equal(data.peers[0].throughput, 4500);
+  assert.equal(data.peers[0].jitter, 2.3);
+
+  h.api.render(result);
+  assert.equal(h.overlay.children.length, 5);
+  const text = h.overlay.children.flatMap(row => row.children.map(node => node.textContent)).join(' ');
+  for (const value of ['4300 kb/s', '36 ms', '4700 kb/s', '1 link', '2.3 ms jitter']) {
+    assert.ok(text.includes(value), 'missing rendered metric: ' + value);
+  }
+  assert.ok(!text.includes('LINK 2'));
+
+  h.api.render({ data, server: { ...server, peer_display: 'count' } });
+  assert.equal(h.overlay.children.length, 4);
+  h.api.render({ data, server: { ...server, peer_display: 'off' } });
+  assert.equal(h.overlay.children.length, 3);
+});
+
+test('sls-srtla accepts full and relative URLs, player keys and plain SRT', async () => {
+  const h = createHarness();
+  const { links, ...srt } = slsSrtlaMock.online;
+  h.respondJson(srt);
+  const full = 'http://host/stats?key=play_demo&other=1';
+  const data = await h.api.fetchSlsSrtla({ page: full });
+  assert.equal(h.urls.at(-1), full);
+  assert.equal(data.peers, null);
+  const proxy = '/proxy/stats?other=1';
+  h.respondJson({ ...srt, links: [{ throughput_kbps: 2000, jitter_ms: null }] });
+  const result = await h.api.fetchSlsSrtla({ page: proxy, key: 'play/demo' });
+  assert.equal(h.urls.at(-1), 'http://localhost/proxy/stats?other=1&key=play%2Fdemo');
+  assert.equal(result.peers[0].bitrate, 2000);
+  assert.equal(result.peers[0].jitter, null);
+});
+
+test('sls-srtla disconnected publisher, invalid schema and HTTP 404 count as offline', async () => {
+  const server = { type: 'SlsSrtla', page: 'http://host/stats?key=sts_demo' };
+  const h = createHarness('http://localhost/overlay.html', { servers: [server] });
+  h.respondJson(slsSrtlaMock.offline);
+  assert.equal(await h.api.getBitrate(), null);
+  h.api.render(null);
+  assert.ok(h.overlay.children.some(row =>
+    row.children.some(node => node.textContent.includes('NO SIGNAL'))));
+  h.respondJson({ ...slsSrtlaMock.online, schema: 'stats.v2' });
+  assert.equal(await h.api.fetchSlsSrtla(server), null);
+  h.respondJson({ ...slsSrtlaMock.online, publisher_connected: 'true' });
+  assert.equal(await h.api.fetchSlsSrtla(server), null);
+  h.respondNotFound();
+  assert.equal(await h.api.fetchSlsSrtla(server), null);
 });
 
 test('OpenRTMP public /stats uses only flat bitrate_kbps and rtt_ms', async () => {
@@ -583,7 +658,7 @@ test('generator export keeps dollar patterns in user text literal', async () => 
       return { ok: true, text: async () => html };
     },
   });
-  vm.runInContext(generatorJs + '\nglobalThis.__test = { setField };', context);
+  vm.runInContext(generatorJs + '\nglobalThis.__test = { setField, renderServer, getState: () => state };', context);
   context.__test.setField('display.title', "Channel $'s stream $$");
 
   await listeners.download.click();
@@ -593,4 +668,37 @@ test('generator export keeps dollar patterns in user text literal', async () => 
   const embeddedScript = exported.match(/<script>([\s\S]*?)<\/script>/)[1];
   assert.doesNotThrow(() => new vm.Script(embeddedScript),
     'exported overlay script must parse');
+
+  // Exercise the new type through the existing generator and JSON round trip.
+  const initial = context.__test.getState().servers[0];
+  assert.equal(initial.type, 'SlsSrtla');
+  assert.equal(initial.label, 'SRTLA');
+  const fields = context.__test.renderServer(initial, 0).innerHTML;
+  assert.match(fields, /<option value="SlsSrtla" selected>sls-srtla \(SRT \/ SRTLA\)/);
+  assert.match(fields, /Stats key or player key \(optional\)/);
+  assert.match(fields, /data-key="show_throughput"/);
+  assert.match(fields, /data-key="peer_display"/);
+  assert.match(fields, /data-key="max_peers"/);
+  listeners.addServer.click();
+  assert.equal(context.__test.getState().servers[1].type, 'SlsSrtla');
+  assert.equal(context.__test.getState().servers[1].label, 'SRTLA');
+
+  const settings = { servers: [{
+    type: 'SlsSrtla', page: 'http://host/stats?key=play_demo', key: '',
+    peer_display: 'details', max_peers: 3, show_throughput: true,
+  }] };
+  const json = JSON.stringify(settings);
+  await listeners.importFile.change({ target: {
+    files: [{ size: json.length, text: async () => json }], value: '',
+  } });
+  listeners.exportJson.click();
+  const saved = JSON.parse(await blobs.at(-1).text()).servers[0];
+  for (const [key, value] of Object.entries(settings.servers[0])) {
+    assert.equal(saved[key], value);
+  }
+  assert.equal(saved.label, 'SRTLA');
+  await listeners.download.click();
+  const generated = await blobs.at(-1).text();
+  assert.ok(generated.includes('"type":"SlsSrtla"'));
+  assert.ok(generated.includes('"page":"http://host/stats?key=play_demo"'));
 });
